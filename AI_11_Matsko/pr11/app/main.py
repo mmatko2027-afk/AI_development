@@ -34,7 +34,7 @@ from typing import Iterator
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
-
+from fastapi.exceptions import RequestValidationError
 from . import budget, cache, costs, drafting, gateway, jobs, limits, samples, telemetry
 
 telemetry.setup()
@@ -102,7 +102,38 @@ def page() -> str:
     """Віддати сторінку."""
     return INDEX_PAGE.read_text(encoding="utf-8")
 
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+    request_id = telemetry.request_id_var.get()
+    kind = {400: "bad_request", 404: "not_found", 409: "conflict", 429: "rate_limit"}.get(
+        exc.status_code, "http_error"
+    )
+    headers = dict(exc.headers or {})
+    if request_id:
+        headers["X-Request-ID"] = request_id
+    return JSONResponse(
+        status_code=exc.status_code,
+        headers=headers,
+        content={"error": {
+            "kind": kind,
+            "message": str(exc.detail),
+            "retryable": exc.status_code >= 500 or exc.status_code == 429,
+            "request_id": request_id,
+        }},
+    )
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    request_id = telemetry.request_id_var.get()
+    return JSONResponse(
+        status_code=422,
+        content={"error": {
+            "kind": "validation_error",
+            "message": "Некоректні дані запиту.",
+            "retryable": False,
+            "request_id": request_id,
+        }},
+    )
 @app.exception_handler(limits.RateLimited)
 async def rate_limit_error(request: Request, exc: limits.RateLimited) -> JSONResponse:
     request_id = telemetry.request_id_var.get()
