@@ -218,8 +218,6 @@ def run_live(out_path: Path, delay: float = 5.0, resume: bool = False, limit: in
             calls_made += 1
 
             print(f"Обробка {rel}...")
-            if limit is not None and calls_made >= limit:
-                break
             content = file.read_bytes()
             try:
                 res = extraction.process(content)
@@ -353,7 +351,8 @@ def summarize(records: list[dict], expected_map: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Оцінювання якості ПР7")
-    
+    if args.limit is not None and args.limit <= 0:
+        parser.error("--limit має бути додатним числом")
     parser.add_argument(
         "--limit",
         type=int,
@@ -392,8 +391,17 @@ def main() -> None:
     if args.offline:
         records = json.loads(args.offline.read_text(encoding="utf-8"))
     else:
-        records = run_live(args.out, delay=args.delay, resume=args.resume)
+        records = run_live(args.out, delay=args.delay, resume=args.resume, limit=args.limit)
 
+    if args.offline:
+        records = json.loads(args.offline.read_text(encoding="utf-8"))
+    else:
+        records = run_live(
+            args.out,
+            delay=args.delay,
+            resume=args.resume,
+            limit=args.limit,
+        )
     summarize(records, expected_map)
 
 

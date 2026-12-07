@@ -646,26 +646,18 @@ def check(document: dict) -> list[Issue]:
                 )
             )
 
-    for field_name, val in (
-        ("total_without_vat", total_without_vat),
-        ("vat", vat),
-        ("total_due", total_due),
-    ):
-        if val is not None and val < 0:
-            issues.append(
-                Issue(
-                    field_name,
-                    "range",
-                    "Підсумкова сума не може бути від'ємною.",
-                )
-            )
+    effective_vat = (
+        Decimal("0.00")
+        if (vat is None and non_vat_without_vat_line)
+        else vat
+    )
 
     if (
         total_due is not None
         and total_without_vat is not None
-        and vat is not None
+        and effective_vat is not None
     ):
-        expected_total = _money(total_without_vat + vat)
+        expected_total = _money(total_without_vat + effective_vat)
         if not _close_enough(_money(total_due), expected_total):
             issues.append(
                 Issue(
