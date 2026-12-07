@@ -219,7 +219,6 @@ def check(document: dict) -> list[Issue]:
             )
         )
 
-    # Обов'язкові поля верхнього рівня.
     supplier = document.get("supplier") or {}
     buyer = document.get("buyer") or {}
 
@@ -269,6 +268,34 @@ def check(document: dict) -> list[Issue]:
                     field,
                     "required",
                     "Обов'язкове поле відсутнє.",
+                )
+            )
+
+    for field in ("name", "code", "iban"):
+        path = f"supplier.{field}"
+        if path in reported_unreadable:
+            continue
+        value = supplier.get(field)
+        if value is None or not str(value).strip():
+            issues.append(
+                Issue(
+                    path,
+                    "required",
+                    "Обов'язкове поле постачальника відсутнє.",
+                )
+            )
+
+    for field in ("name", "code"):
+        path = f"buyer.{field}"
+        if path in reported_unreadable:
+            continue
+        value = buyer.get(field)
+        if value is None or not str(value).strip():
+            issues.append(
+                Issue(
+                    path,
+                    "required",
+                    "Обов'язкове поле покупця відсутнє.",
                 )
             )
 
@@ -602,6 +629,20 @@ def check(document: dict) -> list[Issue]:
                     "total_due",
                     "number",
                     "Неправильне числове значення суми до сплати.",
+                )
+            )
+
+    for field_name, val in (
+        ("total_without_vat", total_without_vat),
+        ("vat", vat),
+        ("total_due", total_due),
+    ):
+        if val is not None and val < 0:
+            issues.append(
+                Issue(
+                    field_name,
+                    "range",
+                    "Підсумкова сума не може бути від'ємною.",
                 )
             )
 

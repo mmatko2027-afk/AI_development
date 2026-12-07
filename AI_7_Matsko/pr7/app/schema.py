@@ -34,10 +34,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-import re
-
 NUMBER_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+
 
 def _normalize_number(value: Any) -> str | None:
     if value is None:

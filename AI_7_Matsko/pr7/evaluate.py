@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-
+import time
 from app import extraction, images, llm
 
 SAMPLES_DIR = Path("samples")
@@ -190,8 +190,14 @@ def variant_of(rel_path: str, entry: dict) -> str:
     return stem.rsplit("-", 1)[-1] if "-" in stem else "degraded"
 
 
-def run_live(out_path: Path) -> list[dict]:
-    records = []
+def run_live(out_path: Path, delay: float = 5.0, resume: bool = False) -> list[dict]:
+    existing_records: dict[str, dict] = {}
+    if resume and out_path.exists():
+        for rec in json.loads(out_path.read_text(encoding="utf-8")):
+            existing_records[rec["file"]] = rec
+
+    records_by_file = dict(existing_records)
+    calls_made = 0
     for folder_name in ("clean", "degraded", "own"):
         folder = SAMPLES_DIR / folder_name
         if not folder.exists():
@@ -200,42 +206,50 @@ def run_live(out_path: Path) -> list[dict]:
             if file.suffix.lower() not in IMAGE_SUFFIXES:
                 continue
             rel = f"{folder_name}/{file.name}"
+            existing = existing_records.get(rel)
+            if existing is not None and existing.get("status") == "ok":
+                print(f"Пропуск (вже є): {rel}")
+                continue
+
+            if calls_made and delay > 0:
+                time.sleep(delay)
+            calls_made += 1
+
             print(f"Обробка {rel}...")
             content = file.read_bytes()
             try:
                 res = extraction.process(content)
-                records.append(
-                    {
-                        "file": rel,
-                        "status": "ok",
-                        "decision": res.decision,
-                        "reasons": res.reasons,
-                        "document": res.document,
-                        "issues": [asdict(i) for i in res.issues],
-                        "image": res.image,
-                        "model": res.model,
-                        "elapsed": res.elapsed,
-                        "usage": res.usage,
-                        "raw_response": res.raw_response,
-                    }
-                )
+                record = {
+                    "file": rel,
+                    "status": "ok",
+                    "decision": res.decision,
+                    "reasons": res.reasons,
+                    "document": res.document,
+                    "issues": [asdict(i) for i in res.issues],
+                    "image": res.image,
+                    "model": res.model,
+                    "elapsed": res.elapsed,
+                    "usage": res.usage,
+                    "raw_response": res.raw_response,
+                }
             except (images.ImageError, llm.LLMError) as exc:
                 print(f"  Помилка: {exc}")
-                records.append(
-                    {
-                        "file": rel,
-                        "status": "error",
-                        "error": str(exc),
-                    }
-                )
+                record = {
+                    "file": rel,
+                    "status": "error",
+                    "error": str(exc),
+                }
+            records_by_file[rel] = record
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(records, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+            # Проміжне збереження, щоб не втратити прогрес при збої.
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(
+                json.dumps(list(records_by_file.values()), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+
     print(f"\nЗбережено результати: {out_path}")
-    return records
+    return list(records_by_file.values())
 
 
 def summarize(records: list[dict], expected_map: dict) -> None:
@@ -303,7 +317,7 @@ def summarize(records: list[dict], expected_map: dict) -> None:
 
     print("\n=== Зведення по варіантах ===")
     header = (
-        f"{'Варіант':<10} {'Файлів':>6} {'Правильно':>9} {'Помилок':>7} "
+        f"{'Варіант':<10} {'Файлів':>6} {'API збоїв':>9} {'Правильно':>9} {'Помилок':>7} "
         f"{'Пропусків':>9} {'Вигадок':>7} {'Спіймано':>8} {'Тихих':>5} "
         f"{'Рішення':>8} {'Токени':>7}"
     )
@@ -316,7 +330,8 @@ def summarize(records: list[dict], expected_map: dict) -> None:
             else 0
         )
         print(
-            f"{var:<10} {s['files']:>6} {s['правильно']:>9} {s['помилка']:>7} "
+            f"{var:<10} {s['files']:>6} {s['api_errors']:>9} "
+            f"{s['правильно']:>9} {s['помилка']:>7} "
             f"{s['пропуск']:>9} {s['вигадка']:>7} {s['caught_by_rules']:>8} "
             f"{s['silent_errors']:>5} {s['decision_match']:>4}/{s['files']:<3} "
             f"{avg_tok:>7}"
@@ -345,13 +360,27 @@ def main() -> None:
         default=DEFAULT_RESULTS,
         help="Куди зберегти сирі результати прогону",
     )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=5.0,
+        help="Затримка між запитами до моделі (сек)",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Повторно обробити незбережені файли, зберігши успішні результати з --out",
+    )
     args = parser.parse_args()
+
+    if args.delay < 0:
+        parser.error("--delay не може бути від'ємним")
 
     expected_map = load_expected()
     if args.offline:
         records = json.loads(args.offline.read_text(encoding="utf-8"))
     else:
-        records = run_live(args.out)
+        records = run_live(args.out, delay=args.delay, resume=args.resume)
 
     summarize(records, expected_map)
 
