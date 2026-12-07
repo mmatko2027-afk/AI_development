@@ -220,6 +220,33 @@ def check(document: dict) -> list[Issue]:
         )
 
     # Обов'язкові поля верхнього рівня.
+    supplier = document.get("supplier") or {}
+    buyer = document.get("buyer") or {}
+
+    # Попередньо визначаємо постачальника, щоб коректно трактувати ПДВ неплатника.
+    supplier_code = supplier.get("code")
+    supplier_name = supplier.get("name")
+    preliminary_supplier = None
+    if supplier_code:
+        for item in suppliers:
+            if _compact(item["code"]) == _compact(supplier_code):
+                preliminary_supplier = item
+                break
+    if preliminary_supplier is None and supplier_name:
+        target_name = clean_text(supplier_name).lower()
+        for item in suppliers:
+            if clean_text(item["name"]).lower() == target_name:
+                preliminary_supplier = item
+                break
+
+    non_vat_without_vat_line = (
+        preliminary_supplier is not None
+        and not preliminary_supplier["vat_payer"]
+        and document.get("total_without_vat") is not None
+        and document.get("total_due") is not None
+    )
+
+    # Обов'язкові поля верхнього рівня.
     required_fields = [
         "invoice_number",
         "date",
@@ -231,6 +258,10 @@ def check(document: dict) -> list[Issue]:
         "total_due",
     ]
     for field in required_fields:
+        if field == "vat" and non_vat_without_vat_line:
+            continue
+        if field in reported_unreadable:
+            continue
         value = document.get(field)
         if value is None or value == "" or value == [] or value == {}:
             issues.append(
@@ -241,26 +272,29 @@ def check(document: dict) -> list[Issue]:
                 )
             )
 
-    supplier = document.get("supplier") or {}
-    buyer = document.get("buyer") or {}
-
     for field in ("name", "code", "iban"):
+        path = f"supplier.{field}"
+        if path in reported_unreadable:
+            continue
         value = supplier.get(field)
         if value is None or not str(value).strip():
             issues.append(
                 Issue(
-                    f"supplier.{field}",
+                    path,
                     "required",
                     "Обов'язкове поле постачальника відсутнє.",
                 )
             )
 
     for field in ("name", "code"):
+        path = f"buyer.{field}"
+        if path in reported_unreadable:
+            continue
         value = buyer.get(field)
         if value is None or not str(value).strip():
             issues.append(
                 Issue(
-                    f"buyer.{field}",
+                    path,
                     "required",
                     "Обов'язкове поле покупця відсутнє.",
                 )
@@ -470,6 +504,23 @@ def check(document: dict) -> list[Issue]:
                 )
 
         if row_valid:
+            if parsed["quantity"] <= 0:
+                issues.append(
+                    Issue(
+                        f"items.{number}.quantity",
+                        "range",
+                        "Кількість має бути більшою за нуль.",
+                    )
+                )
+            for col in ("price", "amount"):
+                if parsed[col] < 0:
+                    issues.append(
+                        Issue(
+                            f"items.{number}.{col}",
+                            "range",
+                            "Сума або ціна не може бути від'ємною.",
+                        )
+                    )
             calculated = _money(parsed["quantity"] * parsed["price"])
             row_amount = _money(parsed["amount"])
             if not _close_enough(calculated, row_amount):
@@ -551,6 +602,20 @@ def check(document: dict) -> list[Issue]:
                     "total_due",
                     "number",
                     "Неправильне числове значення суми до сплати.",
+                )
+            )
+
+    for field_name, val in (
+        ("total_without_vat", total_without_vat),
+        ("vat", vat),
+        ("total_due", total_due),
+    ):
+        if val is not None and val < 0:
+            issues.append(
+                Issue(
+                    field_name,
+                    "range",
+                    "Підсумкова сума не може бути від'ємною.",
                 )
             )
 

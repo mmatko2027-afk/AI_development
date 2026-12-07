@@ -39,8 +39,6 @@ pr6/eval/findings.md
 
 # Власні зразки й висновки (ПР7): власні знімки можуть містити
 # персональні дані, тож до репозиторію не потрапляють
-pr7/samples/own/
-pr7/eval/findings.md
 check_own.py
 
 debug_compare.py

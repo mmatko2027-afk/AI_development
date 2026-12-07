@@ -15,6 +15,24 @@ EVAL_DIR = Path("eval")
 DEFAULT_RESULTS = EVAL_DIR / "results.json"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
+CHECK_ALIASES = {
+    "arithmetic_line": {"arithmetic"},
+    "iban_checksum": {"iban_checksum", "iban_format"},
+    "iban_registry": {"iban_registry"},
+    "buyer": {"buyer"},
+    "document_type": {"document_type"},
+    "missing_required": {"required", "unreadable"},
+}
+
+
+def missing_expected_checks(expected_checks: list[str], issues: list[dict]) -> list[str]:
+    actual_rules = {issue.get("rule") for issue in issues}
+    missed = []
+    for check_name in expected_checks:
+        accepted = CHECK_ALIASES.get(check_name, {check_name})
+        if not (actual_rules & accepted):
+            missed.append(check_name)
+    return missed
 
 def norm_text(value: object) -> str | None:
     if value is None:
@@ -229,6 +247,7 @@ def summarize(records: list[dict], expected_map: dict) -> None:
         "total_due": [0, 0],
     }
     decision_matrix = defaultdict(int)
+    
 
     for rec in records:
         rel = rec["file"]
@@ -259,6 +278,18 @@ def summarize(records: list[dict], expected_map: dict) -> None:
         if exp_dec == act_dec:
             stats[var]["decision_match"] += 1
 
+
+        missed_checks = missing_expected_checks(
+            exp_entry.get("expected_checks") or [],
+            rec.get("issues") or [],
+        )
+
+        if missed_checks:
+            stats[var]["missed_checks"] += 1
+            print(
+                f"[НЕ СПРАЦЮВАЛИ ПРАВИЛА] {rel}: очікувалися {missed_checks}, "
+                f"спрацювали {[i.get('rule') for i in (rec.get('issues') or [])]}"
+            )
         if bad_fields:
             if act_dec != "auto":
                 stats[var]["caught_by_rules"] += 1

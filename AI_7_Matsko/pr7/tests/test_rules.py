@@ -107,6 +107,27 @@ class CheckRulesTests(unittest.TestCase):
             {(i.field, i.rule) for i in issues},
         )
 
+    def test_negative_amounts_and_nonpositive_quantity_fail(self):
+        self.document["items"][0].update(
+            quantity="0",
+            price="-12.50",
+            amount="-25.00",
+        )
+        self.document.update(
+            total_without_vat="-25.00",
+            vat="-5.00",
+            total_due="-30.00",
+        )
+
+        failures = {(issue.field, issue.rule) for issue in check(self.document)}
+
+        self.assertIn(("items.0.quantity", "range"), failures)
+        self.assertIn(("items.0.price", "range"), failures)
+        self.assertIn(("items.0.amount", "range"), failures)
+        self.assertIn(("total_without_vat", "range"), failures)
+        self.assertIn(("vat", "range"), failures)
+        self.assertIn(("total_due", "range"), failures)
+
     def test_valid_until_before_invoice_date_fails(self):
         self.document["valid_until"] = "2026-09-01"
         issues = check(self.document)

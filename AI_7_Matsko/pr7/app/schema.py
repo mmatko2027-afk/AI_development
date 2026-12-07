@@ -35,6 +35,9 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+import re
+
+NUMBER_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 def _normalize_number(value: Any) -> str | None:
     if value is None:
@@ -45,6 +48,8 @@ def _normalize_number(value: Any) -> str | None:
     if not text:
         return None
     normalized = re.sub(r"\s+", "", text).replace(",", ".")
+    if not NUMBER_RE.fullmatch(normalized):
+        raise ValueError(f"Очікується десяткове число, отримано: {value!r}")
     try:
         number = Decimal(normalized)
     except InvalidOperation as exc:
