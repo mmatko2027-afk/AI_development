@@ -12,22 +12,21 @@
 
 Далі відкрийте http://127.0.0.1:8000
 """
-
 from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+
 from . import extraction, images, llm
+
 app = FastAPI(title="Розбір рахунків — ПР7")
 
 INDEX_PAGE = Path(__file__).parent / "templates" / "index.html"
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
-# Зразки віддаються як статичні файли, щоб сторінка могла їх показати й
-# надіслати на розбір так само, як завантажений користувачем файл.
 app.mount("/samples", StaticFiles(directory=SAMPLES_DIR), name="samples")
 
 
@@ -56,7 +55,9 @@ def api_samples() -> dict:
     """Перелік зразків за папками: `clean`, `degraded` і, якщо є, `own`."""
     groups = {}
     for folder in sorted(p for p in SAMPLES_DIR.iterdir() if p.is_dir()):
-        files = sorted(f.name for f in folder.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES)
+        files = sorted(
+            f.name for f in folder.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES
+        )
         if files:
             groups[folder.name] = files
     return groups
@@ -68,12 +69,11 @@ async def api_extract(image: UploadFile = File(...)) -> dict:
     try:
         return result_to_dict(extraction.process(content))
     except images.ImageError as exc:
-        status_code = 413 if "занадто великий" in str(exc).lower() else 422
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except llm.LLMError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail=f"Внутрішня помилка застосунку: {exc}",
+            detail="Внутрішня помилка застосунку.",
         ) from exc

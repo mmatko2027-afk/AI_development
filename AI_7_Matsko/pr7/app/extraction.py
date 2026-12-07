@@ -42,7 +42,6 @@ class Result:
     "extraction": 6.8, "checks": 0.001}`. `usage` — токени, якщо модель
     викликалась.
     """
-
     decision: str
     reasons: list[str] = field(default_factory=list)
     document: dict | None = None
@@ -51,33 +50,22 @@ class Result:
     model: str | None = None
     elapsed: dict = field(default_factory=dict)
     usage: dict | None = None
+    raw_response: str | None = None
 
 
 def decide(document: dict, issues: list[Issue]) -> tuple[str, list[str]]:
-    """Вирішити долю документа за вилученими полями й знайденими
-    проблемами. Повертає рішення і його причини."""
-    reasons = []
-    errors = []
-    warnings = []
-
+    """Вирішити долю документа за вилученими полями й знайденими проблемами."""
     if document.get("document_type") != "invoice":
         return "reject", ["Документ не є рахунком на оплату."]
 
-    for issue in issues:
-        if issue.severity == "warning":
-            warnings.append(issue.message)
-        else:
-            errors.append(issue.message)
+    errors = [issue.message for issue in issues if issue.severity != "warning"]
+    warnings = [issue.message for issue in issues if issue.severity == "warning"]
 
     if errors:
-        reasons.extend(errors)
-        reasons.extend(warnings)
-        return "review", reasons
+        return "review", [*errors, *warnings]
 
     if warnings:
-        reasons.append("Критичні перевірки пройдено.")
-        reasons.extend(warnings)
-        return "auto", reasons
+        return "auto", ["Критичні перевірки пройдено.", *warnings]
 
     return "auto", ["Усі перевірки пройдено успішно."]
 
@@ -93,9 +81,9 @@ def process(content: bytes) -> Result:
     extraction_time = time.perf_counter() - start
 
     document = result["data"]
+
     start = time.perf_counter()
     issues = rules.check(document)
-
     checks_time = time.perf_counter() - start
 
     decision, reasons = decide(document, issues)
@@ -116,8 +104,5 @@ def process(content: bytes) -> Result:
             "checks": round(checks_time, 3),
         },
         usage=result["usage"],
+        raw_response=result.get("raw"),
     )
-
-
-
-
