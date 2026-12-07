@@ -351,15 +351,12 @@ def summarize(records: list[dict], expected_map: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Оцінювання якості ПР7")
-    if args.limit is not None and args.limit <= 0:
-        parser.error("--limit має бути додатним числом")
     parser.add_argument(
         "--limit",
         type=int,
         default=None,
         help="Обробити максимум N нових файлів за один запуск",
     )
-
     parser.add_argument(
         "--offline",
         type=Path,
@@ -386,13 +383,10 @@ def main() -> None:
 
     if args.delay < 0:
         parser.error("--delay не може бути від'ємним")
+    if args.limit is not None and args.limit <= 0:
+        parser.error("--limit має бути додатним числом")
 
     expected_map = load_expected()
-    if args.offline:
-        records = json.loads(args.offline.read_text(encoding="utf-8"))
-    else:
-        records = run_live(args.out, delay=args.delay, resume=args.resume, limit=args.limit)
-
     if args.offline:
         records = json.loads(args.offline.read_text(encoding="utf-8"))
     else:
@@ -402,8 +396,5 @@ def main() -> None:
             resume=args.resume,
             limit=args.limit,
         )
+
     summarize(records, expected_map)
-
-
-if __name__ == "__main__":
-    main()
