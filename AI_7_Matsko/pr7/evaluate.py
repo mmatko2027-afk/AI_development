@@ -190,7 +190,7 @@ def variant_of(rel_path: str, entry: dict) -> str:
     return stem.rsplit("-", 1)[-1] if "-" in stem else "degraded"
 
 
-def run_live(out_path: Path, delay: float = 5.0, resume: bool = False) -> list[dict]:
+def run_live(out_path: Path, delay: float = 5.0, resume: bool = False, limit: int | None = None) -> list[dict]:
     existing_records: dict[str, dict] = {}
     if resume and out_path.exists():
         for rec in json.loads(out_path.read_text(encoding="utf-8")):
@@ -210,12 +210,16 @@ def run_live(out_path: Path, delay: float = 5.0, resume: bool = False) -> list[d
             if existing is not None and existing.get("status") == "ok":
                 print(f"Пропуск (вже є): {rel}")
                 continue
+            if limit is not None and calls_made >= limit:
+                break
 
             if calls_made and delay > 0:
                 time.sleep(delay)
             calls_made += 1
 
             print(f"Обробка {rel}...")
+            if limit is not None and calls_made >= limit:
+                break
             content = file.read_bytes()
             try:
                 res = extraction.process(content)
@@ -349,6 +353,14 @@ def summarize(records: list[dict], expected_map: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Оцінювання якості ПР7")
+    
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Обробити максимум N нових файлів за один запуск",
+    )
+
     parser.add_argument(
         "--offline",
         type=Path,
