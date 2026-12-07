@@ -398,3 +398,6 @@ def main() -> None:
         )
 
     summarize(records, expected_map)
+
+if __name__ == "__main__":
+    main()
